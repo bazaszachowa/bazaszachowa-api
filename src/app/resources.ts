@@ -3,6 +3,19 @@ import iconv from "iconv-lite";
 
 import logger from "./logger";
 
+interface FideStep {
+  blitz_games: null | number;
+  blitz_rtng: null | number;
+  country: string;
+  date_2: string;
+  id_number: null | number;
+  name: string;
+  period_games: null | number;
+  rapid_games: null | number;
+  rapid_rtng: null | number;
+  rating: null | number;
+}
+
 interface PlayerDetails {
   fide_id: string;
   id: string;
@@ -10,9 +23,65 @@ interface PlayerDetails {
   name: string;
 }
 
+interface RawFideStep {
+  blitz_games: null | string;
+  blitz_rtng: null | string;
+  country: string;
+  date_2: string;
+  id_number: null | string;
+  name: string;
+  period_games: null | string;
+  rapid_games: null | string;
+  rapid_rtng: null | string;
+  rating: null | string;
+}
+
 interface Resources {
   crData: (name: string) => Promise<PlayerDetails[]>;
+  fideTimeSeries: (fideId: string) => Promise<FideStep[]>;
 }
+
+const toNumber = (value: null | string): null | number => {
+  if (value === null || value.trim() === "") {
+    return null;
+  }
+
+  const number = Number(value);
+
+  return Number.isFinite(number) ? number : null;
+};
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+const parseDate = (value: string): Date => {
+  const match = /^(\d{4})-([A-Z][a-z]{2})$/.exec(value);
+
+  if (!match) {
+    throw new Error(`Invalid FIDE date format: ${value}`);
+  }
+
+  const year = Number(match[1]);
+  const month = MONTHS.indexOf(match[2]);
+
+  if (month === -1) {
+    throw new Error(`Invalid FIDE month: ${value}`);
+  }
+
+  return new Date(Date.UTC(year, month, 1));
+};
 
 const RESOURCES: Resources = {
   async crData(name: string): Promise<PlayerDetails[]> {
@@ -73,6 +142,36 @@ const RESOURCES: Resources = {
       );
       return [];
     }
+  },
+  async fideTimeSeries(fideId: string): Promise<FideStep[]> {
+    const response = await axios.get<RawFideStep[]>(
+      `https://ratings.fide.com/a_chart_data.phtml?event=${fideId}&period=0`,
+      {
+        headers: {
+          "X-Requested-With": "XMLHttpRequest",
+        },
+      },
+    );
+
+    if (!Array.isArray(response.data)) {
+      throw new TypeError("Invalid FIDE response");
+    }
+
+    const data: FideStep[] = response.data.map((step) => {
+      const date = parseDate(step.date_2);
+      return {
+        ...step,
+        blitz_games: toNumber(step.blitz_games),
+        blitz_rtng: toNumber(step.blitz_rtng),
+        date_2: `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`,
+        id_number: toNumber(step.id_number),
+        period_games: toNumber(step.period_games),
+        rapid_games: toNumber(step.rapid_games),
+        rapid_rtng: toNumber(step.rapid_rtng),
+        rating: toNumber(step.rating),
+      };
+    });
+    return data;
   },
 };
 

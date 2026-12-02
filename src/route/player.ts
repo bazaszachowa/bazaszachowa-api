@@ -65,6 +65,35 @@ const router: FastifyPluginCallback = (app) => {
     },
   );
 
+  app.all<{ Params: PlayerParameters }>(
+    "/fide/history/:player",
+    {
+      schema: {
+        params: {
+          properties: {
+            player: {
+              minLength: 1,
+              pattern: String.raw`^\d+$`,
+              type: "string",
+            },
+          },
+          required: ["player"],
+          type: "object",
+        },
+      },
+    },
+    async (request, response) => {
+      const { player } = request.params;
+
+      try {
+        return await RESOURCES.fideTimeSeries(player);
+      } catch (error) {
+        logger.error({ error }, "fideTimeSeries failed");
+        return response.code(503).send([]);
+      }
+    },
+  );
+
   app.all<{ Params: PlotParameters }>(
     "/plot/:format/:player",
     {
